@@ -19,13 +19,18 @@ function validateGrades(s){
   if(s.routes.some(r=>!s.grades.some(g=>g.id===r.gradeId)))throw new Error('課題のグレードを確認してください。');
   if(s.grades.reduce((n,g)=>n+(g.total??s.routes.filter(r=>r.gradeId===g.id).length),0)>maxRoutes)throw new Error('全グレードの合計は300課題までです。');
 }
-export function setCircuitTotal(s,value,gradeId){
-  const total=circuitTotal(value);
-  if(s.version===3){
-    const group=s.grades.find(g=>g.id===gradeId);if(!group)throw new Error('グレードを選んでください。');if(group.total===total)return;
-    const next={...s,grades:s.grades.map(g=>g.id===gradeId?{...g,total}:g)};validateGrades(next);s.grades=next.grades;s.total=gradeTotal(s.grades);
-  }else{if(total!==null&&total<s.routes.length)throw new Error('登録済みの課題数以上にするか、空欄にしてください。');if(total===s.total)return;s.total=total;}
-  changeCircuitSet(s);
+export function setCircuitTotal(s,value,gradeId,{numbered=false}={}){
+  const total=circuitTotal(value),next=structuredClone(s);
+  const group=circuitGrades(next).find(g=>next.version!==3||g.id===gradeId);
+  if(!group)throw new Error('グレードを選んでください。');
+  const previousTotal=group.total;
+  if(next.version===3){group.total=total;validateGrades(next);next.total=gradeTotal(next.grades);}
+  else{if(total!==null&&total<next.routes.length)throw new Error('登録済みの課題数以上にするか、空欄にしてください。');next.total=total;}
+  // Validate the total and optional numbered cards together before changing the draft.
+  const added=numbered&&total!==null?addCircuitRoutes(next,'number',circuitNumbers('1-'+total),'',gradeId).added:0;
+  if(previousTotal===total&&!added)return {added:0};
+  s.total=next.total;s.routes=next.routes;if(s.version===3)s.grades=next.grades;
+  changeCircuitSet(s);return {added};
 }
 
 export function circuitNumbers(text){

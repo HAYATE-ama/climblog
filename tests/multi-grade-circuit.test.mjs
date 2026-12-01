@@ -47,3 +47,44 @@ test('不正な所属・重複・合計不一致をバックアップと途中�
  }
  const snapshot=JSON.stringify(original);assert.throws(()=>setCircuitTotal(original,1,original.grades[0].id));assert.equal(JSON.stringify(original),snapshot);
 });
+
+test('総数未設定で開始しても、後から総数と番号の課題をまとめて登録できる',()=>{
+ const s=make([{grade:'4級',swatch:'#00aa00',total:null}]);enableCircuitTiming(s);
+ setCircuitTotal(s,'3',s.grades[0].id,{numbered:true});
+ assert.equal(s.total,3);assert.deepEqual(s.routes.map(r=>r.mark),['1','2','3']);assert.equal(circuitStats(s).tries,0);
+ assert.equal(s.timing.phase,'ready');assert.deepEqual(parseCircuitDraft(JSON.stringify(s)),s);
+ const before=JSON.stringify(s);setCircuitTotal(s,'3',s.grades[0].id,{numbered:true});assert.equal(JSON.stringify(s),before);
+});
+
+test('開始後の番号追加は選択グレードだけに行い、実績・メモ・計測を保持する',()=>{
+ const s=make([{grade:'4級',total:null},{grade:'3級',total:1,numbered:true}]);
+ addCircuitRoutes(s,'number',['1'],'',s.grades[0].id);enableCircuitTiming(s);s.memo='全体メモ';s.routes[1].note='課題メモ';
+ startCircuitTry(s,1,1000);recordCircuitTry(s,1,true,11000);const clock=circuitClock(s,31000),route=structuredClone(s.routes[1]);
+ setCircuitTotal(s,3,s.grades[0].id,{numbered:true});
+ assert.equal(s.total,4);assert.deepEqual(s.routes[1],route);assert.equal(s.memo,'全体メモ');assert.equal(s.routes[0].gradeId,s.grades[1].id);
+ assert.deepEqual(s.routes.filter(r=>r.gradeId===s.grades[0].id).map(r=>r.mark),['1','2','3']);
+ assert.equal(circuitClock(s,31000).climbMs,clock.climbMs);assert.equal(circuitClock(s,31000).restMs,clock.restMs);
+ assert.equal(s.timing.incomplete,true);assert.equal(s.undo,undefined);
+ setCircuitTotal(s,4,s.grades[0].id,{numbered:true});assert.equal(s.routes.length,5);assert.equal(s.routes[1].sends,1);
+ finishCircuit(s,41000);const saved=prepareCircuitSave({records:[]},s,41000).patch;
+ assert.equal(saved.records.length,1);assert.equal(saved.records[0].sends,1);assert.equal(saved.records[0].circuitTotal,4);
+ assert.deepEqual(circuitHistory(saved)[0].session.routes,s.routes);
+});
+
+test('番号の追加が総数を超える場合は総数も記録も変更せず、テープの総数のみ変更も維持する',()=>{
+ const s=make([{grade:'4級',total:null}]);addCircuitRoutes(s,'number',['9'],'',s.grades[0].id);
+ const before=JSON.stringify(s);assert.throws(()=>setCircuitTotal(s,2,s.grades[0].id,{numbered:true}));assert.equal(JSON.stringify(s),before);
+ assert.throws(()=>setCircuitTotal(s,301,s.grades[0].id,{numbered:true}));assert.equal(JSON.stringify(s),before);
+ const tape=make([{grade:'4級',total:null}]);addCircuitRoutes(tape,'tape',['×'],'ルーフ',tape.grades[0].id);
+ setCircuitTotal(tape,3,tape.grades[0].id);assert.equal(tape.total,3);assert.equal(tape.routes.length,1);
+ setCircuitTotal(tape,'',tape.grades[0].id,{numbered:true});assert.equal(tape.total,null);assert.equal(tape.routes.length,1);
+});
+
+test('旧形式にも番号を追加でき、登録済み課題の削除と全体上限の超過を防ぐ',()=>{
+ const old=createCircuit({date:'2026-11-23',gym:'旧ジム',grade:'3級',swatch:'#00aa00',total:null});
+ setCircuitTotal(old,2,'legacy',{numbered:true});assert.equal(old.version,2);assert.deepEqual(old.routes.map(r=>r.mark),['1','2']);
+ const before=JSON.stringify(old);assert.throws(()=>setCircuitTotal(old,1,'legacy',{numbered:true}));assert.equal(JSON.stringify(old),before);
+ assert.deepEqual(parseCircuitDraft(JSON.stringify(old)),old);
+ const full=make([{grade:'4級',total:299},{grade:'3級',total:null}]),snapshot=JSON.stringify(full);
+ assert.throws(()=>setCircuitTotal(full,2,full.grades[1].id,{numbered:true}));assert.equal(JSON.stringify(full),snapshot);
+});
